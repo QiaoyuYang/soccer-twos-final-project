@@ -1,77 +1,63 @@
-# Soccer-Twos Starter Kit
+# Soccer-Twos Final Project
 
-Example training/testing scripts for the Soccer-Twos environment. This starter code is modified from the example code provided in https://github.com/bryanoliveira/soccer-twos-starter.
+Three trained agents for the 2-vs-2 SoccerTwos environment, each targeting a
+different rubric criterion. Forked and extended from the
+[course starter kit](https://github.com/mdas64/soccer-twos-starter); see the original
+README at the bottom of this file for the upstream framing.
 
-Environment-level specification code can be found at https://github.com/bryanoliveira/soccer-twos-env, which may also be useful to reference.
+| Agent | Module | Criterion | vs. baseline | vs. random |
+|-------|--------|-----------|--------------|------------|
+| 1 | [`agent1_ppo_baseline`](agent1_ppo_baseline/) | policy performance        | **18/20 (90%)** | 20/20 (100%) |
+| 2 | [`agent2_ppo_shaped`](agent2_ppo_shaped/)     | reward modification       | 13/20 (65%) | 20/20 (100%) |
+| 3 | [`agent3_bc`](agent3_bc/)                     | imitation learning        | 14/20 (70%) | 19/20 (95%) |
 
-## Requirements
+Win rates over 20 evaluation episodes per matchup, vs.\ `ceia_baseline_agent` and a
+random opponent. Full writeup in [`report/report.tex`](report/report.tex), key plots
+in [`learning_curves.png`](learning_curves.png) and [`win_rates.png`](win_rates.png).
 
-- Python 3.8
-- See [requirements.txt](requirements.txt)
+## Reproduce
 
-## Usage
+```bash
+conda activate soccertwos          # python 3.8 + ray 1.4 + mlagents 0.27 + gym 0.19
+                                   # (see upstream README for env setup pins)
 
-### 1. Fork this repository
+# 1. Behavior cloning data + training (Agent 3)
+BC_STEPS=40000 BC_BASE_PORT=60000 python collect_bc_data.py
+BC_DATA=bc_data_v2.npz BC_EPOCHS=60 python train_agent3_bc.py
 
-git clone https://github.com/your-github-user/soccer-twos-starter.git
+# 2. PPO agents (CPU; sequential, ~45 min each)
+TIME_BUDGET_S=2700 NUM_WORKERS=8 NUM_ENVS_PER_WORKER=2 python train_agent1_baseline.py
+TIME_BUDGET_S=2400 NUM_WORKERS=8 NUM_ENVS_PER_WORKER=2 python train_agent2_shaped.py
 
-cd soccer-twos-starter/
+# 3. Eval and plots
+python package_agents.py
+for a in agent1_ppo_baseline agent2_ppo_shaped agent3_bc; do
+    python eval_agents.py --agent "$a" --episodes 20
+done
+python plot_learning_curves.py
+python plot_win_rates.py
+```
 
-### 2. Create and activate conda environment
-conda create --name soccertwos python=3.8 -y
+The `ceia_baseline_agent` directory is provided by the course and is not redistributed
+in this repo. Drop it in at the project root before running BC data collection or eval.
 
-conda activate soccertwos
+## Notes on the experiments
 
-### 3. Downgrade build tools for compatibility
-pip install pip==23.3.2 setuptools==65.5.0 wheel==0.38.4
+- Both PPO trainings ran on CPU because the pinned `torch==1.8.1` lacks a CUDA kernel
+  for the available RTX 5000 Ada (sm_89). The MLPs are small enough that this turned
+  out not to matter for the comparison.
+- The reward-shaping wrapper lives in [`wrappers_custom.py`](wrappers_custom.py) and is
+  the only difference between Agent 1 and Agent 2's training configs.
+- Behavior cloning teacher must be deterministic (`compute_single_action(.., explore=False)`)
+  for the student to converge meaningfully; sampled targets capped validation accuracy
+  at ~26 %, deterministic targets reached 35.6 %.
 
-pip cache purge
+---
 
-### 4. Install requirements
-pip install -r requirements.txt
+## (upstream) Soccer-Twos Starter Kit
 
-### 5. Fix protobuf and pydantic compatibility
-pip install protobuf==3.20.3
-
-pip install pydantic==1.10.13
-
-### 5. Run `python example_random.py` to watch a random agent play the game
-python example_random_players.py
-
-### 6. Train using any of the example scripts
-python example_ray_ppo_sp_still.py
-
-python example_ray_team_vs_random.py
-
-etc.
-
-## Agent Packaging
-
-To receive full credit on the assignment and ensure the teaching staff can properly compile your code, you must follow these instructions:
-
-- Implement a class that inherits from `soccer_twos.AgentInterface` and implements an `act` method. Examples are located under the `example_player_agent/` or `example_team_agent/` directories.
-- Fill in your agent's information in the `README.md` file (agent name, authors & emails, and description)
-- Compress each agent's module folder as `.zip`.
-
-*Submission Policy*: Students must submit multiple trained agents to meet all assignment requirements. In both the agent desription and the report, clearly identify which agent file corresponds to each evaluation criterion (e.g., Agent1 – policy performance, Agent2 – reward modification, Agent3 – imitation learning, etc.). 
-
-Training plots are required for every agent that is discussed or submitted. Additionally, include a direct performance comparison across agents, such as overlaid learning curves, to support your analysis.
-
-
-## Testing/Evaluating
-
-Use the environment's rollout tool to test the example agent module:
-
-`python -m soccer_twos.watch -m example_player_agent`
-
-Similarly, you can test your own agent by replacing `example_player_agent` with the name of your agent directory.
-
-The baseline agent is located here: [pre-trained baseline (download)](https://drive.google.com/file/d/1WEjr48D7QG9uVy1tf4GJAZTpimHtINzE/view?usp=sharing).
-To examine the baseline agent, you must extract the `ceia_baseline_agent` folder to this project's folder. For instance you can run, 
-
-`python -m soccer_twos.watch -m1 example_player_agent -m2 ceia_baseline_agent`
-
-, to examine the random agent vs. the baseline agent.
-
-
-
+Example training/testing scripts for the Soccer-Twos environment. This starter code is
+modified from the example code provided in
+<https://github.com/bryanoliveira/soccer-twos-starter>. See
+<https://github.com/bryanoliveira/soccer-twos-env> for the environment-level
+specification.

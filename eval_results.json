@@ -1,0 +1,86 @@
+{
+  "agent1_ppo_baseline": {
+    "vs_ceia_baseline": {
+      "blue": "agent1_ppo_baseline",
+      "orange": "ceia_baseline_agent",
+      "episodes": 20,
+      "steps": 845,
+      "wins": 18,
+      "draws": 0,
+      "losses": 2,
+      "blue_goals": 18,
+      "orange_goals": 2,
+      "win_rate": 0.9,
+      "elapsed_s": 4.176327705383301
+    },
+    "vs_random": {
+      "blue": "agent1_ppo_baseline",
+      "orange": "example_player_agent",
+      "episodes": 20,
+      "steps": 552,
+      "wins": 20,
+      "draws": 0,
+      "losses": 0,
+      "blue_goals": 20,
+      "orange_goals": 0,
+      "win_rate": 1.0,
+      "elapsed_s": 2.682499647140503
+    }
+  },
+  "agent2_ppo_shaped": {
+    "vs_ceia_baseline": {
+      "blue": "agent2_ppo_shaped",
+      "orange": "ceia_baseline_agent",
+      "episodes": 20,
+      "steps": 1170,
+      "wins": 13,
+      "draws": 0,
+      "losses": 7,
+      "blue_goals": 13,
+      "orange_goals": 7,
+      "win_rate": 0.65,
+      "elapsed_s": 5.726080656051636
+    },
+    "vs_random": {
+      "blue": "agent2_ppo_shaped",
+      "orange": "example_player_agent",
+      "episodes": 20,
+      "steps": 965,
+      "wins": 20,
+      "draws": 0,
+      "losses": 0,
+      "blue_goals": 20,
+      "orange_goals": 0,
+      "win_rate": 1.0,
+      "elapsed_s": 4.560989618301392
+    }
+  },
+  "agent3_bc": {
+    "vs_ceia_baseline": {
+      "blue": "agent3_bc",
+      "orange": "ceia_baseline_agent",
+      "episodes": 20,
+      "steps": 932,
+      "wins": 14,
+      "draws": 0,
+      "losses": 6,
+      "blue_goals": 14,
+      "orange_goals": 6,
+      "win_rate": 0.7,
+      "elapsed_s": 4.489246606826782
+    },
+    "vs_random": {
+      "blue": "agent3_bc",
+      "orange": "example_player_agent",
+      "episodes": 20,
+      "steps": 1326,
+      "wins": 19,
+      "draws": 0,
+      "losses": 1,
+      "blue_goals": 19,
+      "orange_goals": 1,
+      "win_rate": 0.95,
+      "elapsed_s": 6.017776012420654
+    }
+  }
+}

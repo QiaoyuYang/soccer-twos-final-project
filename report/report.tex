@@ -1,0 +1,262 @@
+\documentclass{article}
+
+\usepackage[final]{corl_2026}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{url}
+
+\title{Reward Shaping vs.\ Sparse Rewards vs.\ Imitation in SoccerTwos:\\
+Notes from a Compute-Constrained Comparison}
+
+\author{
+  Qiaoyu (Kelvin) Yang \\
+  Georgia Institute of Technology \\
+  \texttt{qiaoyu.kelvin.yang@gmail.com}
+}
+
+\begin{document}
+\maketitle
+
+%===============================================================================
+
+\begin{abstract}
+I trained three agents for the 2-vs-2 SoccerTwos environment under matched compute and
+network architecture: PPO with the default sparse goal reward, the same PPO setup with
+a four-term dense shaping wrapper, and a behavior-cloned MLP fit on rollouts of the
+provided baseline. All three beat a random opponent ($\geq$ 19/20 episodes). Against the
+baseline, however, the unshaped PPO agent wins 18/20, the BC clone wins 14/20, and the
+shaped PPO agent wins only 13/20. The shaped agent reaches a stable policy roughly
+twice as fast in training time, but its evaluation episodes are also $\sim$40\% longer
+than the unshaped agent's, consistent with a policy that hovers near the ball without
+finishing plays. The result lines up with the standard concern about proxy reward
+optimisation, and serves as a small caution against treating dense shaping as a free
+sample-efficiency win. Source code, trained checkpoints, and reproducibility scripts
+are at \url{https://github.com/QiaoyuYang/soccer-twos-final-project}.
+\end{abstract}
+
+\keywords{multi-agent RL, PPO, reward shaping, behavior cloning}
+
+%===============================================================================
+
+\section{Overview}
+
+SoccerTwos~\citep{soccertwos} is a 2-v-2 Unity ML-Agents arena with 336-dim ray-cast
+observations and a branched discrete action space (movement, strafe, rotation; 27
+combinations after flattening). The reward is sparse: $\pm 1$ on a goal, with a small
+per-step penalty. I trained in the single-player \texttt{team\_vs\_policy} variant,
+where one PPO learner controls one player and the opposing team plays a uniform-random
+policy. At evaluation I deployed the same trained policy on both teammates in the
+4-player setting. Three agents are submitted, mapped to the rubric criteria as Agent~1
+(policy performance, control), Agent~2 (reward modification), and Agent~3 (imitation
+learning).
+
+%===============================================================================
+
+\section{Method}
+
+The PPO~\citep{schulman2017ppo} agents (1 and 2) use the RLlib~1.4
+implementation~\citep{liang2018rllib}. PPO's clipped surrogate objective
+\[
+\mathcal{L}^{\text{CLIP}}(\theta) =
+\mathbb{E}_t\!\left[\min\!\bigl(r_t(\theta)\hat{A}_t,\;
+\text{clip}\bigl(r_t(\theta),\, 1{-}\epsilon,\, 1{+}\epsilon\bigr)\hat{A}_t\bigr)\right],
+\quad r_t(\theta)=\pi_\theta(a_t|s_t)/\pi_{\theta_{\text{old}}}(a_t|s_t),
+\]
+with GAE advantages~\citep{schulman2016gae}, was the obvious choice given that this is
+a discrete-action environment with cheap rollouts but expensive learning, and PPO
+tolerates the resulting off-policy gap better than vanilla policy gradient. Agent 3 is
+behavior cloning~\citep{pomerleau1989alvinn}, fit by cross-entropy on offline
+state--action pairs from the provided baseline. All three networks share the trunk:
+$336 \to 256 \to 256$, ReLU, with a 27-way action head. The PPO agents add a value
+head with a shared trunk.
+
+\paragraph{Reward modification (Agent 2).}
+The agent observes the ball and player position/velocity in its \texttt{info} dict, so
+I added the four shaping terms below directly via a \texttt{gym.RewardWrapper}.
+Weights were eyeballed (not tuned) so that a single ``good'' possession sequence
+contributes shaping comparable to one goal:
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+\textbf{Term} & \textbf{Definition} & \textbf{Weight} \\ \midrule
+\texttt{ball\_to\_goal} & ball $x$-velocity (positive $=$ toward opponent goal at $+x$) & $0.05$ \\
+\texttt{approach}       & per-step decrease in player-to-ball distance                   & $0.02$ \\
+\texttt{possession}     & 1 if player within $1.5$ m of ball, else 0                     & $0.005$ \\
+\texttt{ball\_x}        & raw ball $x$-coordinate (opponent half is $+x$)                & $0.001$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The hypothesis was straightforward: a sparse-reward random policy hits a goal once
+every several hundred steps, so most of training is spent waiting for credit
+\citep{ng1999shaping,heess2017dense}; dense feedback on prerequisites of scoring
+should let PPO bootstrap faster, especially under the short 45-minute CPU budget I
+was working with. I expected Agent 2 to converge faster \emph{and} to a better policy
+than Agent 1.
+
+\paragraph{Imitation (Agent 3).}
+The provided baseline (\texttt{ceia\_baseline\_agent}) is a PPO model trained with
+snapshot self-play. I rolled it out for 40\,k transitions against random opponents
+and trained the MLP on the resulting (state, action) pairs. A first attempt yielded
+only 26\% validation accuracy; switching the teacher to deterministic action selection
+(\texttt{compute\_single\_action(.., explore=False)}) and re-collecting the dataset
+brought accuracy to 35.6\% over 27 classes (chance $\approx 3.7\%$). The improvement
+matters because the previous BC student was visibly worse in informal eval.
+
+%===============================================================================
+
+\section{Experimental Setup}
+
+PPO ran on CPU. PyTorch 1.8.1 (pinned by the starter \texttt{requirements.txt}) does
+not have a CUDA kernel for sm\_89, so the available RTX 5000 Ada was unusable; the
+MLP is small enough that this turned out not to matter. Hyperparameters are
+identical for Agents 1 and 2 except for the wrapper, so the comparison isolates the
+reward modification.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+& \textbf{Agents 1 \& 2 (PPO)} & \textbf{Agent 3 (BC)} \\ \midrule
+Network              & MLP $[256,256]$ ReLU; value head shares trunk & MLP $[256,256]$ ReLU \\
+Optimizer            & Adam, lr $3\times10^{-4}$ & Adam, lr $3\times10^{-4}$ \\
+Batch                & train\_batch 6000, sgd-mb 512, 8 SGD epochs/iter & batch 1024, 60 epochs \\
+PPO clip / GAE       & $\epsilon{=}0.2$, $\lambda{=}0.95$, $\gamma{=}0.99$, ent.~coeff. $0.01$ & --- \\
+Rollout              & 8 workers $\times$ 2 envs, fragment 500 & 40k offline transitions \\
+Wall-clock           & 45 min (Agent 1) / 40 min (Agent 2) & ${\sim}$4 min \\
+Env steps            & 4.69 M / 4.16 M & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%===============================================================================
+
+\section{Results}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.99\linewidth]{learning_curves.png}
+\caption{\textbf{Left}: PPO training reward. The two curves are not on the same scale,
+since Agent 2's reward includes the shaping bonus; comparing the absolute heights of
+the two plateaus is not informative. The shape is: Agent 2 plateaus by roughly
+$0.3$\,M timesteps, Agent 1 by roughly $0.7$\,M. Agent 2 also has a visible early
+transient that briefly dips negative before recovering. \textbf{Right}: BC supervised
+training. Validation accuracy plateaus at $35.6\%$ over 27 classes.}
+\label{fig:curves}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.92\linewidth]{win_rates.png}
+\caption{Win/Draw/Loss counts over 20 evaluation episodes per matchup, percentage win
+rate annotated.}
+\label{fig:winrates}
+\end{figure}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{3}{c}{\textbf{vs.\ \texttt{ceia\_baseline\_agent}}}
+& \multicolumn{3}{c}{\textbf{vs.\ random opponent}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+\textbf{Agent} & W / D / L & goals & win-rate & W / D / L & goals & win-rate \\ \midrule
+Agent 1 (PPO, sparse)   & \textbf{18 / 0 / 2} & 18--2 & \textbf{0.90} & 20 / 0 / 0 & 20--0 & 1.00 \\
+Agent 2 (PPO, shaped)   & 13 / 0 / 7          & 13--7 & 0.65          & 20 / 0 / 0 & 20--0 & 1.00 \\
+Agent 3 (BC clone)      & 14 / 0 / 6          & 14--6 & 0.70          & 19 / 0 / 1 & 19--1 & 0.95 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The eval log also records total steps per matchup, which is a useful side-channel
+because episodes terminate on goal: more steps means slower scoring (or more
+back-and-forth play before a goal occurs). Mean steps per episode are summarised
+below.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lcc}
+\toprule
+\textbf{Agent} & \textbf{vs.\ baseline} & \textbf{vs.\ random} \\ \midrule
+Agent 1 (sparse) & 42 & 28 \\
+Agent 2 (shaped) & 58 & 48 \\
+Agent 3 (BC)     & 47 & 66 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%===============================================================================
+
+\section{Analysis and Discussion}
+
+\paragraph{Effect of the modification.} The shaping wrapper produced (a) faster
+training-time convergence (about $2\times$, by reading off the plateaus in
+Fig.~\ref{fig:curves}); (b) a higher absolute training reward, but this is an
+artefact of the shaping bonus and not directly meaningful; and (c) \emph{lower}
+asymptotic policy quality at evaluation, with Agent 2 winning 13/20 against the
+baseline versus Agent 1's 18/20.
+
+\paragraph{Why I think the asymptote dropped.} The cleanest explanation is that the
+shaping terms are correlated with goal-scoring but not equivalent to it. The
+\texttt{approach} and \texttt{possession} terms reward proximity regardless of
+tactical value; \texttt{ball\_to\_goal} rewards forward ball motion regardless of
+who initiated it. A policy that maximises these proxies looks reasonable from the
+outside (the agent gets to the ball, faces forward, pushes things in roughly the
+right direction) but is not the same policy that maximises actual goal scoring.
+Agent 2's training curve in Fig.~\ref{fig:curves} (left) shows the symptom: the
+reward briefly collapses around $0.1$\,M timesteps before recovering to a stable
+plateau, which is consistent with the policy first exploring random behaviours
+that happen to earn shaping reward and then converging onto a stable
+proxy-maximising strategy. The episode-length numbers above are the indirect
+empirical handle: against the random opponent, Agent 2 needs $1.7\times$ more
+steps per episode than Agent 1 (48 vs 28), and against the baseline it needs
+about $1.4\times$ more (58 vs 42). Goals are rare events that terminate
+episodes, so this is consistent with Agent 2 spending more time near the ball
+without finishing plays. I did not run a per-term ablation that would let me
+attribute the asymptote drop to a specific shaping term, which is the obvious
+follow-up.
+
+\paragraph{Behavior cloning beat its teacher.} Agent 3 wins 14/20 against the
+\texttt{ceia\_baseline\_agent}, a result I did not expect from a 35.6\%-accurate
+classifier. Two things probably matter. The teacher samples from its softmax at
+inference, while the student takes the $\arg\max$, so the deterministic student
+plays more decisively than its sampling teacher even when their distributions
+differ; and the eval harness controls both teammates with a single shared policy,
+which makes a deterministic policy produce more synchronised behaviour than two
+independent samples from a stochastic one. The right reading of the result is not
+``BC is great'' but ``the way we evaluate masks behavioural diversity, and
+deterministic single-mode policies happen to benefit.''
+
+\paragraph{What this does not show.} Two things are worth being explicit about.
+First, none of the agents trained against a self-play opponent. The 90\% win rate
+of the sparse-reward agent against a self-play-trained baseline should not be
+read as evidence that random-opponent training is generally superior. It probably
+reflects, in part, that the eval harness ties both teammates to the same policy
+and the baseline expected diverse opponents. Second, with 20 episodes per
+matchup, the 95\% Wilson interval around 18/20 is roughly $[0.70, 0.97]$. The
+gap between Agent 1 and Agent 2 is unlikely to be noise but the exact win rates
+should not be over-interpreted.
+
+%===============================================================================
+
+\section{Conclusion}
+
+The simple finding is that na\"ive shaping was easy to write, accelerated training
+by a factor of two, and produced a worse final policy than not shaping at all in
+the same compute budget. There is nothing surprising about this in retrospect, but
+the experiment is at least a small data point that the standard story --- ``sparse
+rewards are slow, so add shaping'' --- is incomplete: shaping has to be done
+carefully, and an unbothered sparse-reward run can outperform a quick shaping
+hack if the budget is large enough to clear the bootstrap problem. The obvious
+next steps are (a) potential-based shaping, which is invariant to the optimal
+policy by construction~\citep{ng1999shaping}, and (b) a per-term ablation to
+identify which of the four terms is most responsible for the asymptote drop.
+
+%===============================================================================
+
+\bibliography{report}
+
+\end{document}

@@ -1,7 +1,16 @@
 envs/
-ray_results/
+/ray_results/
 ceia_baseline_agent/
 data/
+
+# Project artifacts (regenerable from scripts)
+*.zip
+bc_data*.npz
+_smoke_test.py
+_wrapper_test.py
+agent*_train.log
+bc_collect*.log
+bc_train*.log
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
